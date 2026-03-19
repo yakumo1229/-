@@ -1,0 +1,283 @@
+import React, { useState, useEffect } from 'react';
+import { initializeApp } from 'firebase/app';
+import { getAuth, signInAnonymously, onAuthStateChanged } from 'firebase/auth';
+import { getFirestore, collection, doc, getDocs, query, limit } from 'firebase/firestore';
+import { 
+  Rocket, Star, Trophy, Globe, Zap, ChevronLeft, Play, Brain,
+  BarChart3, Moon, ChevronRight, Flame, User, ArrowRight, LogOut, Loader2, Database, CheckCircle2
+} from 'lucide-react';
+
+// --- Firebase Configuration ---
+// The environment provides __firebase_config and __app_id
+const firebaseConfig = JSON.parse(__firebase_config);
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+const appId = typeof __app_id !== 'undefined' ? __app_id : 'cosmos-vocab-2000';
+
+const LEVELS = [
+  { id: 1, name: 'Troposphere', color: 'bg-blue-500', icon: <Globe size={20} />, bg: 'from-blue-900 to-black' },
+  { id: 2, name: 'Lunar Base', color: 'bg-slate-400', icon: <Moon size={20} />, bg: 'from-slate-800 to-black' },
+  { id: 3, name: 'Nebula', color: 'bg-purple-600', icon: <Zap size={20} />, bg: 'from-purple-900 to-black' },
+  { id: 4, name: 'Deep Space', color: 'bg-amber-600', icon: <Star size={20} />, bg: 'from-gray-900 to-black' },
+];
+
+export default function App() {
+  const [view, setView] = useState('landing'); // landing, home, study
+  const [user, setUser] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [wordPool, setWordPool] = useState([]);
+  const [currentWord, setCurrentWord] = useState(null);
+  const [options, setOptions] = useState([]);
+  const [isCorrect, setIsCorrect] = useState(null);
+  const [score, setScore] = useState(0);
+  const [selectedLevel, setSelectedLevel] = useState(null);
+
+  // --- Auth Initialization ---
+  useEffect(() => {
+    const initAuth = async () => {
+      try {
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          await signInWithCustomToken(auth, __initial_auth_token);
+        } else {
+          await signInAnonymously(auth);
+        }
+      } catch (err) {
+        console.error("Authentication error:", err);
+      }
+    };
+    initAuth();
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      setUser(user);
+    });
+    return () => unsubscribe();
+  }, []);
+
+  // --- Data Fetching ---
+  const loadWords = async (levelId) => {
+    if (!user) return;
+    setLoading(true);
+    try {
+      const colRef = collection(db, 'artifacts', appId, 'public', 'data', 'vocabulary');
+      const snap = await getDocs(colRef);
+      const allWords = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      
+      // Filter words by level
+      const filtered = allWords.filter(w => Number(w.level) === Number(levelId));
+      
+      if (filtered.length > 0) {
+        setWordPool(filtered);
+        generateQuestion(filtered);
+      } else {
+        alert("このレベルの単語データが見つかりませんでした。スプレッドシートから同期してください。");
+        setView('home');
+      }
+    } catch (err) {
+      console.error("Firestore fetch error:", err);
+      alert("データ取得に失敗しました。ルールの設定を確認してください。");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const generateQuestion = (pool = wordPool) => {
+    if (pool.length < 1) return;
+    
+    // Select a random correct word
+    const correct = pool[Math.floor(Math.random() * pool.length)];
+    
+    // Get 3 incorrect choices from the same pool or others
+    let others = pool.filter(w => w.id !== correct.id);
+    if (others.length < 3) {
+      // Not enough words in this level, but we proceed with what we have
+    }
+    
+    const shuffledOthers = [...others].sort(() => 0.5 - Math.random()).slice(0, 3);
+    const combined = [...shuffledOthers, correct].sort(() => 0.5 - Math.random());
+    
+    setCurrentWord(correct);
+    setOptions(combined);
+    setIsCorrect(null);
+  };
+
+  const handleAnswer = (selectedId) => {
+    if (isCorrect !== null) return;
+
+    if (selectedId === currentWord.id) {
+      setIsCorrect(true);
+      setScore(s => s + 100);
+      setTimeout(() => generateQuestion(), 1000);
+    } else {
+      setIsCorrect(false);
+      setTimeout(() => setIsCorrect(null), 1200);
+    }
+  };
+
+  // --- UI Layouts ---
+  const SpaceWrapper = ({ children, gradient = "from-black via-slate-900 to-black" }) => (
+    <div className={`min-h-screen w-full bg-gradient-to-b ${gradient} text-white font-sans relative flex flex-col items-center overflow-hidden`}>
+      {/* Background Stars */}
+      <div className="absolute inset-0 pointer-events-none opacity-20">
+        {[...Array(30)].map((_, i) => (
+          <div key={i} className="absolute bg-white rounded-full animate-pulse" 
+               style={{ 
+                 top: `${Math.random()*100}%`, 
+                 left: `${Math.random()*100}%`, 
+                 width: Math.random() > 0.5 ? '1px' : '2px', 
+                 height: Math.random() > 0.5 ? '1px' : '2px' 
+               }} />
+        ))}
+      </div>
+      <div className="relative z-10 p-6 max-w-md w-full flex flex-col h-screen">
+        {children}
+      </div>
+    </div>
+  );
+
+  // 1. Landing View
+  if (view === 'landing') {
+    return (
+      <SpaceWrapper>
+        <div className="flex-1 flex flex-col items-center justify-center space-y-12">
+          <div className="relative">
+            <div className="absolute -inset-4 bg-blue-500 rounded-full blur-2xl opacity-20 animate-pulse"></div>
+            <div className="p-8 bg-blue-600 rounded-[2.5rem] shadow-2xl relative">
+              <Rocket size={64} className="text-white transform -rotate-12" />
+            </div>
+          </div>
+          <div className="text-center space-y-2">
+            <h1 className="text-5xl font-black italic tracking-tighter">COSMOS</h1>
+            <p className="text-blue-400 text-sm font-bold tracking-[0.4em] uppercase">Vocabulary 2.0</p>
+          </div>
+          <button 
+            onClick={() => setView('home')}
+            className="group relative flex items-center gap-4 bg-white text-black px-10 py-5 rounded-2xl font-black text-xl hover:bg-blue-50 transition-all active:scale-95 overflow-hidden"
+          >
+            <div className="absolute inset-0 bg-blue-500/10 translate-x-[-100%] group-hover:translate-x-0 transition-transform duration-500"></div>
+            <span className="relative">START MISSION</span>
+            <ArrowRight className="relative group-hover:translate-x-1 transition-transform" />
+          </button>
+        </div>
+      </SpaceWrapper>
+    );
+  }
+
+  // 2. Home View (Level Selection)
+  if (view === 'home') {
+    return (
+      <SpaceWrapper>
+        <header className="flex justify-between items-center py-6 border-b border-white/10 mb-8">
+          <div>
+            <h2 className="text-2xl font-black italic text-blue-400 tracking-tight">MISSION CONTROL</h2>
+            <p className="text-[10px] text-gray-500 font-bold tracking-widest uppercase mt-1">Select Star System</p>
+          </div>
+          <div className="text-right">
+             <div className="text-[10px] font-bold bg-white/5 border border-white/10 px-3 py-1 rounded-full text-gray-400">
+               ID: {user?.uid.slice(0, 8)}...
+             </div>
+          </div>
+        </header>
+
+        <div className="flex-1 space-y-4 overflow-y-auto pr-1">
+          {LEVELS.map((level) => (
+            <button
+              key={level.id}
+              onClick={() => {
+                setSelectedLevel(level);
+                setView('study');
+                loadWords(level.id);
+              }}
+              className="w-full p-6 bg-white/5 border border-white/10 rounded-3xl flex items-center justify-between group hover:bg-white/10 hover:border-blue-500/30 transition-all active:scale-[0.98]"
+            >
+              <div className="flex items-center gap-5">
+                <div className={`p-4 rounded-2xl ${level.color} shadow-lg shadow-black/50 group-hover:scale-110 transition-transform`}>
+                  {level.icon}
+                </div>
+                <div className="text-left">
+                  <span className="text-[10px] font-bold text-gray-500 tracking-widest uppercase">Sector 0{level.id}</span>
+                  <h3 className="text-xl font-bold tracking-tight">{level.name}</h3>
+                </div>
+              </div>
+              <ChevronRight className="text-gray-600 group-hover:text-white group-hover:translate-x-1 transition-all" />
+            </button>
+          ))}
+        </div>
+      </SpaceWrapper>
+    );
+  }
+
+  // 3. Study View (Quiz)
+  if (view === 'study') {
+    return (
+      <SpaceWrapper gradient={selectedLevel?.bg}>
+        <header className="flex justify-between items-center py-4 mb-8">
+          <button 
+            onClick={() => { setView('home'); setScore(0); }} 
+            className="p-2 hover:bg-white/10 rounded-full transition-colors"
+          >
+            <ChevronLeft />
+          </button>
+          <div className="text-center">
+            <p className="text-[10px] font-bold text-blue-300 tracking-[0.4em] uppercase">{selectedLevel?.name}</p>
+          </div>
+          <div className="bg-orange-500/20 border border-orange-500/40 px-4 py-1 rounded-full">
+            <span className="text-xs font-mono font-bold text-orange-400">XP: {score}</span>
+          </div>
+        </header>
+
+        {loading ? (
+          <div className="flex-1 flex flex-col items-center justify-center space-y-4">
+            <Loader2 className="animate-spin text-blue-400" size={48} />
+            <p className="text-[10px] font-bold tracking-[0.3em] animate-pulse">SYNCING DATA...</p>
+          </div>
+        ) : (
+          <div className="flex-1 flex flex-col">
+            {/* Question Card */}
+            <div className={`flex-1 flex flex-col items-center justify-center bg-white/5 border border-white/10 rounded-[3rem] mb-12 backdrop-blur-xl relative transition-all duration-500 ${
+              isCorrect === true ? 'border-green-500 bg-green-500/10 scale-105' : 
+              isCorrect === false ? 'border-red-500 bg-red-500/10 animate-shake' : ''
+            }`}>
+              <div className="absolute top-10 flex flex-col items-center">
+                 <Brain size={24} className="text-blue-400/50 mb-2" />
+                 <span className="text-[10px] text-gray-500 font-bold tracking-widest uppercase">Translate this</span>
+              </div>
+              
+              <h2 className="text-5xl font-black italic tracking-tighter text-center px-6">
+                {currentWord?.word}
+              </h2>
+
+              {isCorrect === true && (
+                <div className="absolute bottom-10 flex items-center gap-2 text-green-400 font-bold animate-bounce">
+                  <CheckCircle2 size={20} />
+                  <span>IDENTIFIED</span>
+                </div>
+              )}
+            </div>
+
+            {/* Answer Options */}
+            <div className="grid grid-cols-1 gap-3 mb-8">
+              {options.map((opt) => (
+                <button
+                  key={opt.id}
+                  disabled={isCorrect !== null}
+                  onClick={() => handleAnswer(opt.id)}
+                  className={`w-full p-6 rounded-2xl font-bold text-lg transition-all active:scale-95 border ${
+                    isCorrect === true && opt.id === currentWord.id 
+                      ? 'bg-green-600 border-green-400 text-white shadow-[0_0_20px_rgba(34,197,94,0.4)]' 
+                      : isCorrect === false && opt.id === currentWord.id
+                      ? 'border-green-500/50 text-green-400'
+                      : 'bg-white/5 border-white/10 hover:bg-white/10 active:bg-white/20'
+                  }`}
+                >
+                  {opt.meaning}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </SpaceWrapper>
+    );
+  }
+
+  return null;
+}
